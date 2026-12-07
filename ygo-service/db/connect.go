@@ -29,9 +29,9 @@ func EstablishDBConn() {
 	config.Addr = util.EnvMap["SKC_DB_HOST"]
 	config.DBName = util.EnvMap["SKC_DB_NAME"]
 
-	config.Timeout = 2 * time.Second
-	config.ReadTimeout = 2 * time.Second
-	config.WriteTimeout = 2 * time.Second
+	config.Timeout = 5 * time.Second
+	config.ReadTimeout = 5 * time.Second
+	config.WriteTimeout = 3 * time.Second
 	config.InterpolateParams = true
 
 	connector, err := mysql.NewConnector(config)
