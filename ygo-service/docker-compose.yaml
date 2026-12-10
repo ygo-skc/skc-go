@@ -35,7 +35,7 @@ services:
       resources:
         limits:
           memory: 50m
-          cpus: "1.2" # Go 1.25+ derives GOMAXPROCS from this
+          cpus: "1.5" # Go 1.25+ derives GOMAXPROCS from this
           pids: 256
     networks:
       - skc
