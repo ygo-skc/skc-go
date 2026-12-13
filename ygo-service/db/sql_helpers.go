@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -20,11 +21,13 @@ const (
 var quoteRegex = regexp.MustCompile(`['"]`)
 
 func handleQueryError(logger *slog.Logger, err error) *status.Status {
-	logger.Error("Error fetching data from DB", slog.Any("err", err))
-
-	if err == sql.ErrNoRows {
+	// no rows is a caller asking for something that doesn't exist - not a server fault
+	if errors.Is(err, sql.ErrNoRows) {
+		logger.Warn("No results found in DB")
 		return status.New(codes.NotFound, "No results found")
 	}
+
+	logger.Error("Error fetching data from DB", slog.Any("err", err))
 	return status.New(codes.Internal, genericError)
 }
 

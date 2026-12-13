@@ -17,7 +17,7 @@ func (s *ygoCardRestrictionServiceServer) GetEffectiveTimelineForFormat(ctx cont
 	logger, newCtx := util.NewLogger(ctx, "Format Timeline", slog.String("format", format))
 
 	if !strings.EqualFold(format, "Genesys") {
-		logger.Error("Format not supported")
+		logger.Warn("Format not supported")
 		return nil, status.New(codes.InvalidArgument, "Format not supported").Err()
 	}
 

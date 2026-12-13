@@ -29,7 +29,7 @@ func (s *ygoScoreServiceServer) GetScoresByFormatAndDate(ctx context.Context, re
 	}
 
 	if numEntries == 0 {
-		logger.Error("Format and date combination not found")
+		logger.Warn("Format and date combination not found")
 		return nil, status.New(codes.NotFound, "Format and date combination DNE").Err()
 	}
 
@@ -52,7 +52,7 @@ func (s *ygoScoreServiceServer) GetCardScoreByID(ctx context.Context, req *ygo.R
 	}
 
 	if len(score.ScoreHistory) == 0 {
-		logger.Error("Scores not retrieved, card ID does not exist")
+		logger.Warn("Scores not retrieved, card ID does not exist")
 		return nil, status.New(codes.NotFound, "Resource not found").Err()
 	}
 	return score, nil

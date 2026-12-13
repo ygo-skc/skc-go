@@ -10,7 +10,6 @@ import (
 	"github.com/ygo-skc/skc-go/common/v3/model"
 	"github.com/ygo-skc/skc-go/common/v3/util"
 	"github.com/ygo-skc/skc-go/common/v3/ygo"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -252,11 +251,7 @@ func (imp YGOCardRepository) GetCardByID(ctx context.Context, cardID string) (*y
 
 	query := fmt.Sprintf(cardByCardIDQuery, cardAttributes)
 
-	c, err := queryCard(ctx, logger, query, cardID)
-	if err != nil && err.Code() == codes.NotFound {
-		logger.Info("Card ID not found", slog.String("card_id", cardID))
-	}
-	return c, err
+	return queryCard(ctx, logger, query, cardID)
 }
 
 func (imp YGOCardRepository) GetCardsByIDs(ctx context.Context, cardIDs model.CardIDs) (*ygo.Cards, *status.Status) {
