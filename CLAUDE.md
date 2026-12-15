@@ -39,7 +39,7 @@ nothing.
 | `gofmt -l common ygo-service` | Format check across both modules (empty output = clean) |
 | `cd common && go vet ./...` | Vet `common` |
 | `cd ygo-service && go vet ./...` | Vet `ygo-service` |
-| `cd common && go test ./...` | Tests — only `common/parser` has any today |
+| `cd common && go test ./...` | Tests — `common/parser` and `common/util` have them today |
 | `make -C ygo-service build` | `go mod tidy` + vet + cross-compile Linux ARM64 static binary |
 | `make -C common all` | Regenerate protobuf/gRPC (needs `protoc` + plugins; runs `go install`) |
 | `cd ygo-service && go run .` | Run the service — needs `certs/` and `YGO_SERVICE_DOT_ENV_FILE` |

@@ -53,8 +53,8 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 		}
 	}
 
-	// len of 5 = 3 below and potential 2 if condidition appends
-	defaults := make([]any, 0, 5+len(customAttributes))
+	// 9 is the max defaults size
+	defaults := make([]any, 0, 9+len(customAttributes))
 	defaults = append(defaults,
 		slog.String(traceIDKey, traceID),
 		slog.String(spanIDKey, uuid.New().String()),
@@ -65,6 +65,10 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 	}
 	if clientID != "" {
 		defaults = append(defaults, slog.String(clientIDKey, clientID))
+	}
+	// only set by HTTPLogAttributesMiddleware - empty/null values are still logged so their absence is visible
+	if a, ok := ctx.Value(httpLogAttrsCtxKey).(*httpLogAttrs); ok {
+		defaults = append(defaults, a.clientIP, a.userAgent, a.clientID, a.url)
 	}
 	for _, customAttribute := range customAttributes {
 		defaults = append(defaults, customAttribute)
