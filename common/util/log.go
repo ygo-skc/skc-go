@@ -2,10 +2,12 @@ package util
 
 import (
 	"context"
+	"encoding/binary"
+	"encoding/hex"
 	"log/slog"
+	"math/rand/v2"
 	"os"
 
-	"github.com/google/uuid"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -52,7 +54,7 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 	defaults := make([]any, 0, 9+len(customAttributes))
 	defaults = append(defaults,
 		slog.String(traceIDKey, traceID),
-		slog.String(spanIDKey, uuid.New().String()),
+		slog.String(spanIDKey, newSpanID()),
 		slog.String(flowKey, flow),
 	)
 	if originatingFlow != "" {
@@ -78,4 +80,14 @@ func AddLoggerAttribute(ctx context.Context, customAttributes ...slog.Attr) (*sl
 
 	l := RetrieveLogger(ctx).With(newAttributes...)
 	return l, context.WithValue(ctx, loggerKey, l)
+}
+
+// newSpanID returns an OpenTelemetry-format span ID: 8 random bytes as 16 lowercase hex chars.
+// math/rand/v2 (as the OTel SDK uses) is enough - span IDs need uniqueness, not secrecy.
+func newSpanID() string {
+	var b [8]byte
+	binary.BigEndian.PutUint64(b[:], rand.Uint64())
+	var dst [16]byte
+	hex.Encode(dst[:], b[:])
+	return string(dst[:]) // both arrays stay on the stack - the string is the only allocation
 }

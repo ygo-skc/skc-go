@@ -3,6 +3,8 @@ package util
 import (
 	"context"
 	"encoding/json"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -54,4 +56,27 @@ func TestNewLoggerIgnoresClientIDMetadataWithoutInterceptor(t *testing.T) {
 	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
 	assert.NotContains(t, entry, httpClientIDKey)
 	assert.NotContains(t, entry, "client_id")
+}
+
+// span_id follows the OpenTelemetry format: 16 lowercase hex chars (8 bytes), new per logger.
+func TestNewLoggerSpanIDIsOTelFormat(t *testing.T) {
+	buf := captureDefaultLogger(t)
+	otelSpanID := regexp.MustCompile(`^[0-9a-f]{16}$`)
+
+	for range 2 {
+		logger, _ := NewLogger(context.Background(), "Test Flow")
+		logger.Info("hello")
+	}
+
+	lines := strings.Split(strings.TrimSpace(buf.String()), "\n")
+	require.Len(t, lines, 2)
+	ids := make([]string, 0, len(lines))
+	for _, line := range lines {
+		var entry map[string]any
+		require.NoError(t, json.Unmarshal([]byte(line), &entry))
+		id, _ := entry[spanIDKey].(string)
+		assert.Regexp(t, otelSpanID, id)
+		ids = append(ids, id)
+	}
+	assert.NotEqual(t, ids[0], ids[1], "each logger gets its own span")
 }
