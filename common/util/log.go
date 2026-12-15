@@ -40,13 +40,12 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 	traceID := traceFromContext(ctx)
 	var originatingFlow string
 
-	if md, ok := metadata.FromIncomingContext(ctx); ok {
-		if flow := md.Get(flowMetaName); len(flow) > 0 && flow[0] != "" {
-			originatingFlow = flow[0]
-		}
-		if trace := md.Get(traceMetaName); len(trace) > 0 && trace[0] != "" {
-			traceID = trace[0] // override trace if present
-		}
+	// per-key reads avoid FromIncomingContext's copy of the whole metadata map on every call
+	if v := metadata.ValueFromIncomingContext(ctx, flowMetaName); len(v) > 0 && v[0] != "" {
+		originatingFlow = v[0]
+	}
+	if v := metadata.ValueFromIncomingContext(ctx, traceMetaName); len(v) > 0 && v[0] != "" {
+		traceID = v[0] // override trace if present
 	}
 
 	// 8 is the max defaults size: 3 below + origin + 4 request attributes

@@ -9,7 +9,6 @@ import (
 	"google.golang.org/grpc/peer"
 )
 
-// grpc metadata keys are always lowercase, so they index metadata.MD directly
 const (
 	forwardedForMetaName = "x-forwarded-for"
 	userAgentMetaName    = "user-agent"
@@ -29,17 +28,17 @@ const (
 //
 // Install it with grpc.ChainUnaryInterceptor so it composes with any other interceptors.
 func GRPCLogAttributesUnaryInterceptor(ctx context.Context, req any, info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-	md, _ := metadata.FromIncomingContext(ctx) // indexing a nil MD is safe and yields no values
-
 	var remoteAddr string
 	if p, ok := peer.FromContext(ctx); ok && p.Addr != nil {
 		remoteAddr = p.Addr.String()
 	}
 
+	// ValueFromIncomingContext copies only the requested key, unlike FromIncomingContext which
+	// copies the whole map; absent keys (and missing metadata) yield nil without allocating
 	attrs := &requestLogAttrs{
-		clientIP:  slog.String(clientIPKey, resolveClientIP(md[forwardedForMetaName], remoteAddr)),
-		userAgent: firstValueAttr(md[userAgentMetaName], userAgentKey),
-		clientID:  firstValueAttr(md[clientIDMetaName], httpClientIDKey),
+		clientIP:  slog.String(clientIPKey, resolveClientIP(metadata.ValueFromIncomingContext(ctx, forwardedForMetaName), remoteAddr)),
+		userAgent: firstValueAttr(metadata.ValueFromIncomingContext(ctx, userAgentMetaName), userAgentKey),
+		clientID:  firstValueAttr(metadata.ValueFromIncomingContext(ctx, clientIDMetaName), httpClientIDKey),
 		url:       slog.String(httpURLKey, info.FullMethod),
 	}
 	return handler(context.WithValue(ctx, requestLogAttrsCtxKey, attrs), req)
