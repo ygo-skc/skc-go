@@ -84,7 +84,7 @@ by the per-RPC diagrams below.
 | Concern | Where | Behavior |
 |---|---|---|
 | **Named logger** | `util.NewLogger(ctx, "<label>")` | Each handler derives a request-scoped logger + context; repos retrieve it via `util.RetrieveLogger(ctx)`. |
-| **Request log attributes** | `util.GRPCLogAttributesUnaryInterceptor` (installed in `api/server.go`) | Resolved once per RPC and added to every request logger: `network.client.ip` (`x-forwarded-for` else peer IP), `http.useragent`, `http.client_id` (`client-id` metadata; null when absent), `http.url` (full method). |
+| **Request log attributes** | `util.GRPCLogAttributesUnaryInterceptor` (installed in `api/server.go`) | Resolved once per RPC and added to every request logger: `network.client.ip` (`x-forwarded-for` else peer IP), `network.peer.address` (always the peer IP: the caller or a proxy in front of it; can't be forged), `http.useragent`, `http.client_id` (`client-id` metadata; null when absent), `http.url` (full method). |
 | **Metadata cap** | `grpc.MaxHeaderListSize(16<<10)` in `api/server.go` | Rejects calls carrying >16 KB of metadata before any handler runs (grpc default is 16 MB, against a 50 MB container limit). |
 | **Error mapping** | `db/sql_helpers.go` | `sql.ErrNoRows` → `codes.NotFound`; any other query/scan error → `codes.Internal` ("Error occurred while querying DB"). |
 | **Variadic `IN (...)`** | `buildVariableQuerySubjects` + `variablePlaceholders` | Builds `?, ?, ?` placeholders and args for multi-key lookups; empty input short-circuits to an empty result (no DB hit). |

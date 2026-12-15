@@ -48,8 +48,8 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 		traceID = v[0] // override trace if present
 	}
 
-	// 8 is the max defaults size: 3 below + origin + 4 request attributes
-	defaults := make([]any, 0, 8+len(customAttributes))
+	// 9 is the max defaults size: 3 below + origin + 5 request attributes
+	defaults := make([]any, 0, 9+len(customAttributes))
 	defaults = append(defaults,
 		slog.String(traceIDKey, traceID),
 		slog.String(spanIDKey, uuid.New().String()),
@@ -60,7 +60,7 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 	}
 	// values set by HTTPLogAttributesMiddleware or GRPCLogAttributesUnaryInterceptor - omitted if neither ran
 	if a, ok := ctx.Value(requestLogAttrsCtxKey).(*requestLogAttrs); ok {
-		defaults = append(defaults, a.clientIP, a.userAgent, a.clientID, a.url)
+		defaults = append(defaults, a.clientIP, a.peerAddress, a.userAgent, a.clientID, a.url)
 	}
 	for _, customAttribute := range customAttributes {
 		defaults = append(defaults, customAttribute)

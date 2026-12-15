@@ -56,6 +56,7 @@ func TestInterceptorLogsAttributesFromMetadata(t *testing.T) {
 	assert.Equal(t, "grpc-go/1.86.0", entry[userAgentKey])
 	assert.Equal(t, "skc-suggestion-engine", entry[httpClientIDKey])
 	assert.Equal(t, testFullMethod, entry[httpURLKey])
+	assert.Equal(t, "10.0.0.1", entry[peerAddressKey], "peer stays the real connection despite x-forwarded-for")
 }
 
 func TestInterceptorFallsBackToPeerAddress(t *testing.T) {
@@ -72,7 +73,9 @@ func TestInterceptorFallsBackToPeerAddress(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			md := metadata.Pairs(forwardedForMetaName, "  ") // blank forwarded-for is ignored
 			ctx := withPeer(metadata.NewIncomingContext(context.Background(), md), tc.addr)
-			assert.Equal(t, tc.want, interceptAndLog(t, ctx)[clientIPKey])
+			entry := interceptAndLog(t, ctx)
+			assert.Equal(t, tc.want, entry[clientIPKey])
+			assert.Equal(t, tc.want, entry[peerAddressKey])
 		})
 	}
 }
@@ -81,6 +84,8 @@ func TestInterceptorWithoutMetadataOrPeer(t *testing.T) {
 	entry := interceptAndLog(t, context.Background())
 
 	assert.Equal(t, "", entry[clientIPKey])
+	require.Contains(t, entry, peerAddressKey)
+	assert.Equal(t, "", entry[peerAddressKey])
 	for _, key := range []string{userAgentKey, httpClientIDKey} {
 		require.Contains(t, entry, key, "attribute should always be present, null when absent")
 		assert.Nil(t, entry[key])

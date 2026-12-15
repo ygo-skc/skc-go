@@ -40,7 +40,7 @@ func TestClientIP(t *testing.T) {
 			if tc.xff != "" {
 				req.Header.Set("X-Forwarded-For", tc.xff)
 			}
-			assert.Equal(t, tc.want, clientIP(req))
+			assert.Equal(t, tc.want, logEntryFor(t, req)[clientIPKey])
 		})
 	}
 }
@@ -52,7 +52,7 @@ func TestClientIPJoinsRepeatedForwardedForLines(t *testing.T) {
 	req, err := http.ReadRequest(bufio.NewReader(strings.NewReader(raw)))
 	require.NoError(t, err)
 
-	assert.Equal(t, "203.0.113.7, 70.41.3.18, 150.172.238.178", clientIP(req))
+	assert.Equal(t, "203.0.113.7, 70.41.3.18, 150.172.238.178", logEntryFor(t, req)[clientIPKey])
 }
 
 // captureDefaultLogger points slog's default logger at a buffer for the duration of the test.
@@ -88,6 +88,34 @@ func TestMiddlewareLogsClientIP(t *testing.T) {
 	req.Header.Set("X-Forwarded-For", "203.0.113.7, 70.41.3.18")
 
 	assert.Equal(t, "203.0.113.7, 70.41.3.18", logEntryFor(t, req)[clientIPKey])
+}
+
+// network.client.ip is what the request claims (X-Forwarded-For), network.peer.address is who
+// actually connected - a forged header must not replace the connection's IP.
+func TestMiddlewareLogsPeerAddress(t *testing.T) {
+	tests := []struct {
+		name, xff, remoteAddr, wantClient, wantPeer string
+	}{
+		{"forged forwarded for keeps real peer", "1.2.3.4", "203.0.113.7:5000", "1.2.3.4", "203.0.113.7"},
+		{"no forwarded for - both are the connection", "", "203.0.113.7:5000", "203.0.113.7", "203.0.113.7"},
+		{"ipv6 peer port and brackets stripped", "", "[2001:db8::2]:443", "2001:db8::2", "2001:db8::2"},
+		{"nothing available", "", "", "", ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/", nil)
+			req.RemoteAddr = tc.remoteAddr
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+
+			entry := logEntryFor(t, req)
+			assert.Equal(t, tc.wantClient, entry[clientIPKey])
+			require.Contains(t, entry, peerAddressKey)
+			assert.Equal(t, tc.wantPeer, entry[peerAddressKey])
+		})
+	}
 }
 
 func TestMiddlewareLogsEmptyClientIPWhenUnavailable(t *testing.T) {
@@ -201,4 +229,5 @@ func TestNewLoggerWithoutMiddlewareOmitsHTTPAttributes(t *testing.T) {
 	assert.NotContains(t, entry, userAgentKey)
 	assert.NotContains(t, entry, httpClientIDKey)
 	assert.NotContains(t, entry, httpURLKey)
+	assert.NotContains(t, entry, peerAddressKey)
 }
