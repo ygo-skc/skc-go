@@ -71,6 +71,8 @@ func RunService() {
 	grpcServer := util.NewServerWithOptions(creds,
 		grpc.MaxRecvMsgSize(200<<10),
 		grpc.MaxSendMsgSize(2<<20),
+		grpc.MaxHeaderListSize(16<<10), // grpc defaults to 16MB - caps client-controlled metadata held in memory and logged
+		grpc.ChainUnaryInterceptor(util.GRPCLogAttributesUnaryInterceptor),
 	)
 
 	health.RegisterHealthServiceServer(grpcServer, &healthServiceServer{})

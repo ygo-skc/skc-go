@@ -25,7 +25,6 @@ const (
 	spanIDKey          = "span_id"
 	flowKey            = "app.flow"
 	originatingFlowKey = "app.origin"
-	clientIDKey        = "client_id"
 )
 
 func RetrieveLogger(ctx context.Context) *slog.Logger {
@@ -39,22 +38,19 @@ func RetrieveLogger(ctx context.Context) *slog.Logger {
 
 func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) (*slog.Logger, context.Context) {
 	traceID := traceFromContext(ctx)
-	var originatingFlow, clientID string
+	var originatingFlow string
 
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
 		if flow := md.Get(flowMetaName); len(flow) > 0 && flow[0] != "" {
 			originatingFlow = flow[0]
-		}
-		if id := md.Get(clientIDMetaName); len(id) > 0 && id[0] != "" {
-			clientID = id[0]
 		}
 		if trace := md.Get(traceMetaName); len(trace) > 0 && trace[0] != "" {
 			traceID = trace[0] // override trace if present
 		}
 	}
 
-	// 9 is the max defaults size
-	defaults := make([]any, 0, 9+len(customAttributes))
+	// 8 is the max defaults size: 3 below + origin + 4 request attributes
+	defaults := make([]any, 0, 8+len(customAttributes))
 	defaults = append(defaults,
 		slog.String(traceIDKey, traceID),
 		slog.String(spanIDKey, uuid.New().String()),
@@ -63,11 +59,8 @@ func NewLogger(ctx context.Context, flow string, customAttributes ...slog.Attr) 
 	if originatingFlow != "" {
 		defaults = append(defaults, slog.String(originatingFlowKey, originatingFlow))
 	}
-	if clientID != "" {
-		defaults = append(defaults, slog.String(clientIDKey, clientID))
-	}
-	// only set by HTTPLogAttributesMiddleware - empty/null values are still logged so their absence is visible
-	if a, ok := ctx.Value(httpLogAttrsCtxKey).(*httpLogAttrs); ok {
+	// values set by HTTPLogAttributesMiddleware or GRPCLogAttributesUnaryInterceptor - omitted if neither ran
+	if a, ok := ctx.Value(requestLogAttrsCtxKey).(*requestLogAttrs); ok {
 		defaults = append(defaults, a.clientIP, a.userAgent, a.clientID, a.url)
 	}
 	for _, customAttribute := range customAttributes {

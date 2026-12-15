@@ -15,15 +15,16 @@ const (
 	httpURLKey      = "http.url"
 )
 
-// httpLogAttrs holds the request-derived log attributes resolved once by HTTPLogAttributesMiddleware.
-type httpLogAttrs struct {
+// requestLogAttrs holds the request-derived log attributes resolved once per request by
+// HTTPLogAttributesMiddleware or GRPCLogAttributesUnaryInterceptor.
+type requestLogAttrs struct {
 	clientIP, userAgent, clientID, url slog.Attr
 }
 
-type httpLogAttrsKeyType struct{}
+type requestLogAttrsKeyType struct{}
 
 var (
-	httpLogAttrsCtxKey = httpLogAttrsKeyType{}
+	requestLogAttrsCtxKey = requestLogAttrsKeyType{}
 
 	// canonicalized once - Header.Get would re-canonicalize (and allocate for) "CLIENT_ID" per call
 	forwardedForHeader = http.CanonicalHeaderKey("X-Forwarded-For")
@@ -39,8 +40,8 @@ var (
 //
 //   - network.client.ip: the X-Forwarded-For header when present and not blank, used as-is so a
 //     multi-proxy chain is kept as the full comma-separated list (repeated header lines are joined
-//     with ", " in order); otherwise the connection's remote
-//     IP. IPv6 brackets are removed, and the value is empty if neither source is available.
+//     with ", " in order); otherwise the connection's remote IP. IPv6 brackets are removed, and
+//     the value is empty if neither source is available.
 //   - http.useragent: the first User-Agent header value, or null when absent.
 //   - http.client_id: the first CLIENT_ID header value, or null when absent.
 //   - http.url: the escaped request path plus "?" and the raw query when the query is not blank;
@@ -50,21 +51,27 @@ var (
 // the full path (e.g. /api/v1/...).
 func HTTPLogAttributesMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		attrs := &httpLogAttrs{
+		attrs := &requestLogAttrs{
 			clientIP:  slog.String(clientIPKey, clientIP(r)),
-			userAgent: firstHeaderAttr(r.Header, userAgentHeader, userAgentKey),
-			clientID:  firstHeaderAttr(r.Header, clientIDHeader, httpClientIDKey),
+			userAgent: firstValueAttr(r.Header[userAgentHeader], userAgentKey),
+			clientID:  firstValueAttr(r.Header[clientIDHeader], httpClientIDKey),
 			url:       slog.String(httpURLKey, requestURL(r)),
 		}
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), httpLogAttrsCtxKey, attrs)))
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestLogAttrsCtxKey, attrs)))
 	})
 }
 
 func clientIP(r *http.Request) string {
+	return resolveClientIP(r.Header[forwardedForHeader], r.RemoteAddr)
+}
+
+// resolveClientIP joins the forwarded-for values when not blank, else uses remoteAddr without its
+// port; IPv6 brackets are removed. Shared by the HTTP middleware and the gRPC interceptor.
+func resolveClientIP(forwardedFor []string, remoteAddr string) string {
 	// repeated header lines are one comma-separated list per RFC 9110; Join doesn't allocate for one line
-	ip := strings.Join(r.Header[forwardedForHeader], ", ")
+	ip := strings.Join(forwardedFor, ", ")
 	if strings.TrimSpace(ip) == "" {
-		ip = r.RemoteAddr
+		ip = remoteAddr
 		if host, _, err := net.SplitHostPort(ip); err == nil {
 			ip = host
 		}
@@ -72,10 +79,9 @@ func clientIP(r *http.Request) string {
 	return ipv6BracketStripper.Replace(ip)
 }
 
-// firstHeaderAttr returns the first value of the already-canonical header as attribute key,
-// or a null-valued attribute when the header is absent.
-func firstHeaderAttr(h http.Header, canonicalHeader, key string) slog.Attr {
-	if v := h[canonicalHeader]; len(v) > 0 {
+// firstValueAttr returns the first value as a slog.String, else a nil slog.Any (logged as null).
+func firstValueAttr(v []string, key string) slog.Attr {
+	if len(v) > 0 {
 		return slog.String(key, v[0])
 	}
 	return slog.Any(key, nil)
