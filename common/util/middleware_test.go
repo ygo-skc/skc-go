@@ -56,6 +56,7 @@ func TestClientIPJoinsRepeatedForwardedForLines(t *testing.T) {
 }
 
 // captureDefaultLogger points slog's default logger at a buffer for the duration of the test.
+// It swaps process-wide state, so tests using it must not call t.Parallel().
 func captureDefaultLogger(t *testing.T) *bytes.Buffer {
 	t.Helper()
 	var buf bytes.Buffer

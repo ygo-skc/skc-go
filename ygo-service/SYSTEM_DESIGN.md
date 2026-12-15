@@ -68,7 +68,7 @@ sequenceDiagram
     Note over DB: fails fast → os.Exit(1)
     M->>SVC: go RunService()
     SVC->>SVC: CombineCerts + load TLS creds
-    SVC->>G: NewServer(creds, keepalive, buffer/msg caps)
+    SVC->>G: NewServer(creds, keepalive, buffer/msg/header caps, log-attrs interceptor)
     SVC->>G: Register Health/Card/Product/Restriction/Score
     SVC->>G: Serve(listener :9020)
     M->>M: select{} (block forever)
@@ -84,6 +84,8 @@ by the per-RPC diagrams below.
 | Concern | Where | Behavior |
 |---|---|---|
 | **Named logger** | `util.NewLogger(ctx, "<label>")` | Each handler derives a request-scoped logger + context; repos retrieve it via `util.RetrieveLogger(ctx)`. |
+| **Request log attributes** | `util.GRPCLogAttributesUnaryInterceptor` (installed in `api/server.go`) | Resolved once per RPC and added to every request logger: `network.client.ip` (`x-forwarded-for` else peer IP), `http.useragent`, `http.client_id` (`client-id` metadata; null when absent), `http.url` (full method). |
+| **Metadata cap** | `grpc.MaxHeaderListSize(16<<10)` in `api/server.go` | Rejects calls carrying >16 KB of metadata before any handler runs (grpc default is 16 MB, against a 50 MB container limit). |
 | **Error mapping** | `db/sql_helpers.go` | `sql.ErrNoRows` → `codes.NotFound`; any other query/scan error → `codes.Internal` ("Error occurred while querying DB"). |
 | **Variadic `IN (...)`** | `buildVariableQuerySubjects` + `variablePlaceholders` | Builds `?, ?, ?` placeholders and args for multi-key lookups; empty input short-circuits to an empty result (no DB hit). |
 | **Missing-key reporting** | `model.FindMissingKeys` | Batch lookups return `UnknownResources` — the subset of requested IDs/names not found — instead of erroring. |
