@@ -80,3 +80,23 @@ func TestNewLoggerSpanIDIsOTelFormat(t *testing.T) {
 	}
 	assert.NotEqual(t, ids[0], ids[1], "each logger gets its own span")
 }
+
+// trace_id follows the OpenTelemetry format: 32 lowercase hex chars (16 bytes). The ID generated
+// for a new flow must be the same one logged locally and sent downstream as trace-id metadata,
+// so logs from both services line up.
+func TestInitRequestTraceIDIsOTelFormatAndPropagated(t *testing.T) {
+	buf := captureDefaultLogger(t)
+	otelTraceID := regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+	logger, ctx := InitRequest(context.Background(), "test-api", "Test Flow")
+	logger.Info("hello")
+
+	var entry map[string]any
+	require.NoError(t, json.Unmarshal(buf.Bytes(), &entry))
+	logged, _ := entry[traceIDKey].(string)
+	assert.Regexp(t, otelTraceID, logged)
+
+	md, ok := metadata.FromOutgoingContext(ctx)
+	require.True(t, ok)
+	assert.Equal(t, []string{logged}, md.Get(traceMetaName), "downstream must receive the logged trace id")
+}

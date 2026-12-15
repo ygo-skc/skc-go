@@ -3,7 +3,6 @@ package util
 import (
 	"context"
 
-	"github.com/google/uuid"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -20,7 +19,7 @@ var traceCtxKey = traceKeyType{}
 func traceFromContext(ctx context.Context) string {
 	t := ctx.Value(traceCtxKey)
 	if t == nil {
-		return uuid.New().String()
+		return newTraceID()
 	}
 	return t.(string)
 }

@@ -82,8 +82,18 @@ func AddLoggerAttribute(ctx context.Context, customAttributes ...slog.Attr) (*sl
 	return l, context.WithValue(ctx, loggerKey, l)
 }
 
+// newTraceID returns an OpenTelemetry-format trace ID: 16 random bytes as 32 lowercase hex chars.
+func newTraceID() string {
+	var b [16]byte
+	binary.BigEndian.PutUint64(b[:8], rand.Uint64())
+	binary.BigEndian.PutUint64(b[8:], rand.Uint64())
+	var dst [32]byte
+	hex.Encode(dst[:], b[:])
+	return string(dst[:])
+}
+
 // newSpanID returns an OpenTelemetry-format span ID: 8 random bytes as 16 lowercase hex chars.
-// math/rand/v2 (as the OTel SDK uses) is enough - span IDs need uniqueness, not secrecy.
+// math/rand/v2 (as the OTel SDK uses) is enough for both IDs - they need uniqueness, not secrecy.
 func newSpanID() string {
 	var b [8]byte
 	binary.BigEndian.PutUint64(b[:], rand.Uint64())

@@ -12,7 +12,6 @@ replace github.com/ygo-skc/skc-go/common/v3 => ../common
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect
-	github.com/google/uuid v1.6.0 // indirect
 	github.com/joho/godotenv v1.5.1 // indirect
 	golang.org/x/net v0.60.0 // indirect
 	golang.org/x/sys v0.48.0 // indirect
