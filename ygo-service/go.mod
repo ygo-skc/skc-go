@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/go-sql-driver/mysql v1.11.0
-	github.com/ygo-skc/skc-go/common/v3 v3.3.3
+	github.com/ygo-skc/skc-go/common/v3 v3.4.0
 	google.golang.org/grpc v1.86.0
 )
 
