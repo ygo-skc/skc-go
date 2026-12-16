@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 )
 
@@ -34,7 +35,33 @@ var (
 
 	// single-byte replacer: no allocation when the input has no brackets
 	ipv6BracketStripper = strings.NewReplacer("[", "", "]", "")
+
+	// User-Agent substrings of crawlers rejected by BlockCrawlerMiddleware. Matched case-sensitively -
+	// these tokens are published by their operators and are stable.
+	blockedUserAgents = []string{
+		"facebookexternalhit",  // Meta link-preview crawler
+		"facebookcatalog",      // Meta catalog crawler
+		"meta-externalagent",   // Meta AI training crawler
+		"meta-externalfetcher", // Meta AI user-initiated fetcher
+	}
 )
+
+// BlockCrawlerMiddleware rejects requests whose User-Agent contains a blocklisted crawler token
+// (Meta's facebookexternalhit, facebookcatalog, meta-externalagent, meta-externalfetcher) with
+// 403 and no body. Browsers - including Facebook's in-app browser - pass through.
+//
+// Install it first on the root router, ahead of HTTPLogAttributesMiddleware, so rejected crawlers
+// cost no further work.
+func BlockCrawlerMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ua := r.UserAgent()
+		if slices.ContainsFunc(blockedUserAgents, func(blocked string) bool { return strings.Contains(ua, blocked) }) {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
 
 // HTTPLogAttributesMiddleware resolves request-derived log attributes once per request and stores
 // them on the request context. Loggers created downstream via NewLogger or InitRequest carry:

@@ -231,3 +231,39 @@ func TestNewLoggerWithoutMiddlewareOmitsHTTPAttributes(t *testing.T) {
 	assert.NotContains(t, entry, httpURLKey)
 	assert.NotContains(t, entry, peerAddressKey)
 }
+
+func TestBlockCrawlerMiddleware(t *testing.T) {
+	tests := []struct {
+		name      string
+		userAgent string
+		blocked   bool
+	}{
+		{"facebook link preview", "facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)", true},
+		{"meta AI crawler", "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)", true},
+		{"meta AI fetcher", "meta-externalfetcher/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)", true},
+		{"facebook catalog", "facebookcatalog/1.0", true},
+		{"browser", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", false},
+		{"facebook in-app browser", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 [FBAN/FBIOS;FBAV/440.0]", false},
+		{"no user agent", "", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			nextCalled := false
+			handler := BlockCrawlerMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/suggestions/card-of-the-day", nil)
+			req.Header.Set("User-Agent", tc.userAgent)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if tc.blocked {
+				assert.Equal(t, http.StatusForbidden, rec.Code)
+				assert.Empty(t, rec.Body.String())
+				assert.False(t, nextCalled, "next handler must not run for a blocked crawler")
+			} else {
+				assert.Equal(t, http.StatusOK, rec.Code)
+				assert.True(t, nextCalled, "next handler must run for an allowed user agent")
+			}
+		})
+	}
+}
