@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 )
@@ -44,23 +45,62 @@ var (
 		"meta-externalagent",   // Meta AI training crawler
 		"meta-externalfetcher", // Meta AI user-initiated fetcher
 	}
+
+	// Source ranges of aggressive crawlers rejected by BlockCrawlerMiddleware, matched against the
+	// connection IP. Parsed once here so a typo panics at startup instead of silently never matching.
+	blockedIPRanges = []netip.Prefix{
+		netip.MustParsePrefix("1.92.0.0/16"),
+		netip.MustParsePrefix("43.128.0.0/10"),
+		netip.MustParsePrefix("46.250.160.0/20"),
+		netip.MustParsePrefix("49.232.0.0/16"),
+		netip.MustParsePrefix("62.234.0.0/16"),
+		netip.MustParsePrefix("81.70.0.0/16"),
+		netip.MustParsePrefix("82.156.0.0/15"),
+		netip.MustParsePrefix("101.32.0.0/16"),
+		netip.MustParsePrefix("101.33.0.0/16"),
+		netip.MustParsePrefix("113.44.0.0/16"),
+		netip.MustParsePrefix("116.204.0.0/16"),
+		netip.MustParsePrefix("119.28.0.0/16"),
+		netip.MustParsePrefix("121.37.0.0/16"),
+		netip.MustParsePrefix("129.226.0.0/16"),
+		netip.MustParsePrefix("152.136.0.0/16"),
+	}
 )
 
-// BlockCrawlerMiddleware rejects requests whose User-Agent contains a blocklisted crawler token
-// (Meta's facebookexternalhit, facebookcatalog, meta-externalagent, meta-externalfetcher) with
-// 403 and no body. Browsers - including Facebook's in-app browser - pass through.
+// BlockCrawlerMiddleware rejects crawlers with 403 and no body when either:
+//
+//   - the connection IP is in a blocklisted range. Only the connection IP is checked, never
+//     X-Forwarded-For - the header is client-controlled, so a crawler could set it to slip past.
+//   - the User-Agent contains a blocklisted crawler token (Meta's facebookexternalhit,
+//     facebookcatalog, meta-externalagent, meta-externalfetcher). Browsers - including Facebook's
+//     in-app browser - pass through.
 //
 // Install it first on the root router, ahead of HTTPLogAttributesMiddleware, so rejected crawlers
 // cost no further work.
 func BlockCrawlerMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ua := r.UserAgent()
-		if slices.ContainsFunc(blockedUserAgents, func(blocked string) bool { return strings.Contains(ua, blocked) }) {
+		if isBlockedCrawler(r) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// isBlockedCrawler reports whether the connection IP is in a blocked range or the User-Agent
+// contains a blocked crawler token. An unparseable RemoteAddr skips the IP check.
+func isBlockedCrawler(r *http.Request) bool {
+	if ap, err := netip.ParseAddrPort(r.RemoteAddr); err == nil {
+		ip := ap.Addr().Unmap() // IPv4-mapped IPv6 (::ffff:a.b.c.d) must match the IPv4 ranges
+		for _, p := range blockedIPRanges {
+			if p.Contains(ip) {
+				return true
+			}
+		}
+	}
+
+	ua := r.UserAgent()
+	return slices.ContainsFunc(blockedUserAgents, func(blocked string) bool { return strings.Contains(ua, blocked) })
 }
 
 // HTTPLogAttributesMiddleware resolves request-derived log attributes once per request and stores

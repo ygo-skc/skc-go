@@ -232,7 +232,7 @@ func TestNewLoggerWithoutMiddlewareOmitsHTTPAttributes(t *testing.T) {
 	assert.NotContains(t, entry, peerAddressKey)
 }
 
-func TestBlockCrawlerMiddleware(t *testing.T) {
+func TestBlockCrawlerMiddlewareUserAgents(t *testing.T) {
 	tests := []struct {
 		name      string
 		userAgent string
@@ -242,28 +242,85 @@ func TestBlockCrawlerMiddleware(t *testing.T) {
 		{"meta AI crawler", "meta-externalagent/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)", true},
 		{"meta AI fetcher", "meta-externalfetcher/1.1 (+https://developers.facebook.com/docs/sharing/webmasters/crawler)", true},
 		{"facebook catalog", "facebookcatalog/1.0", true},
-		{"browser", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15", false},
+		{"browser", browserUA, false},
 		{"facebook in-app browser", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 [FBAN/FBIOS;FBAV/440.0]", false},
 		{"no user agent", "", false},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			nextCalled := false
-			handler := BlockCrawlerMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/suggestions/card-of-the-day", nil)
 			req.Header.Set("User-Agent", tc.userAgent)
-			rec := httptest.NewRecorder()
-			handler.ServeHTTP(rec, req)
-
-			if tc.blocked {
-				assert.Equal(t, http.StatusForbidden, rec.Code)
-				assert.Empty(t, rec.Body.String())
-				assert.False(t, nextCalled, "next handler must not run for a blocked crawler")
-			} else {
-				assert.Equal(t, http.StatusOK, rec.Code)
-				assert.True(t, nextCalled, "next handler must run for an allowed user agent")
-			}
+			assertCrawlerBlocked(t, req, tc.blocked)
 		})
+	}
+}
+
+func TestBlockCrawlerMiddlewareIPRanges(t *testing.T) {
+	tests := []struct {
+		name       string
+		remoteAddr string
+		xff        string
+		blocked    bool
+	}{
+		{"inside a /16", "101.32.5.5:443", "", true},
+		{"first address of the /10", "43.128.0.0:443", "", true},
+		{"last address of the /10", "43.191.255.255:443", "", true},
+		{"just past the /10", "43.192.0.0:443", "", false},
+		{"second half of the /15", "82.157.1.1:443", "", true},
+		{"last address of the /20", "46.250.175.255:443", "", true},
+		{"just past the /20", "46.250.176.0:443", "", false},
+		{"ipv4-mapped ipv6 in range", "[::ffff:119.28.1.1]:443", "", true},
+		{"low first-octet range", "1.92.10.10:443", "", true},
+		{"just before a /16", "1.91.255.255:443", "", false},
+		{"inside 113.44.0.0/16", "113.44.200.1:443", "", true},
+		{"inside 116.204.0.0/16", "116.204.0.1:443", "", true},
+		{"inside 121.37.0.0/16", "121.37.255.255:443", "", true},
+		{"unlisted ipv4", "203.0.113.7:443", "", false},
+		{"unlisted ipv6", "[2001:db8::1]:443", "", false},
+		{"unparseable remote addr skips ip check", "not-an-addr", "", false},
+		{"blocked range wins over clean forwarded for", "152.136.0.1:443", "203.0.113.7", true},
+		{"forwarded for is never trusted", "203.0.113.7:443", "101.32.5.5", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/suggestions/card-of-the-day", nil)
+			req.RemoteAddr = tc.remoteAddr
+			req.Header.Set("User-Agent", browserUA)
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			assertCrawlerBlocked(t, req, tc.blocked)
+		})
+	}
+}
+
+// A non-canonical prefix (host bits set, e.g. 43.130.0.0/10) still matches its whole range, so a
+// typo would go unnoticed - require every entry to be written in canonical form.
+func TestBlockedIPRangesAreCanonical(t *testing.T) {
+	for _, p := range blockedIPRanges {
+		assert.Equal(t, p.Masked(), p, "blocked range %s has host bits set", p)
+	}
+}
+
+const browserUA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+// assertCrawlerBlocked serves req through BlockCrawlerMiddleware and checks it was either rejected
+// with an empty 403 or passed to the next handler.
+func assertCrawlerBlocked(t *testing.T, req *http.Request, blocked bool) {
+	t.Helper()
+	nextCalled := false
+	handler := BlockCrawlerMiddleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { nextCalled = true }))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if blocked {
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Empty(t, rec.Body.String())
+		assert.False(t, nextCalled, "next handler must not run for a blocked crawler")
+	} else {
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.True(t, nextCalled, "next handler must run for an allowed request")
 	}
 }
